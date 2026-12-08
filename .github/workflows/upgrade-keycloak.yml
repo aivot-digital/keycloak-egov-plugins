@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main  # manual runs may pick another branch; the PR always targets main
 
       - name: Find new Keycloak version
         id: kc
@@ -34,25 +36,29 @@ jobs:
             -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
             "https://quay.io/v2/keycloak/keycloak/manifests/$LATEST" \
             || { echo "Image $LATEST not on quay.io yet"; exit 0; }
+          # skip if an upgrade PR was ever opened (open, merged, or closed with its branch deleted)
+          if [ "$(gh pr list --head "$BRANCH" --state all --json number -q length)" != 0 ]; then
+            echo "PR for $BRANCH already exists"; exit 0
+          fi
+          # an earlier run pushed the branch but failed to open the PR: only open the PR
           if git ls-remote --exit-code origin "refs/heads/$BRANCH" > /dev/null; then
-            echo "$BRANCH already exists"; exit 0
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
           fi
           echo "version=$LATEST" >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
       - name: Update versions
-        if: steps.kc.outputs.version
+        if: steps.kc.outputs.version && !steps.kc.outputs.pushed
         run: ./scripts/update-kc-version.sh "${{ steps.kc.outputs.version }}" 0
 
       # compiles and tests the plugins against the new Keycloak before anything is pushed
       - name: Verify build
-        if: steps.kc.outputs.version
+        if: steps.kc.outputs.version && !steps.kc.outputs.pushed
         run: docker build .
 
-      - name: Commit and open PR
-        if: steps.kc.outputs.version
+      - name: Commit and push
+        if: steps.kc.outputs.version && !steps.kc.outputs.pushed
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.kc.outputs.version }}
           BRANCH: ${{ steps.kc.outputs.branch }}
         run: |
@@ -61,6 +67,14 @@ jobs:
           git switch -c "$BRANCH"
           git commit -am "feat: upgrade Keycloak version to $VERSION in Dockerfile, pom.xml, and README"
           git push origin "$BRANCH"
+
+      - name: Open PR
+        if: steps.kc.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.kc.outputs.version }}
+          BRANCH: ${{ steps.kc.outputs.branch }}
+        run: |
           gh pr create --base main --head "$BRANCH" \
             --title "chore: upgrade Keycloak to $VERSION" \
             --body "Automated upgrade to \`quay.io/keycloak/keycloak:$VERSION\`. After merging, tag \`$VERSION.0\` to build the image."
