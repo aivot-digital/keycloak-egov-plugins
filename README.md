@@ -99,6 +99,23 @@ spi-egov-bayernid-display-name=Unbenanntes Fachverfahren
 spi-egov-bayernid-display-description=Beschreibung des unbenannten Fachverfahrens
 ```
 
+### Requested Attributes
+
+| Identity provider                 | Requested attributes                                                                                                                       |
+|-----------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| BundID, BayernID                  | The plugin requests every attribute that has a mapper on the identity provider in Keycloak.                                                |
+| Servicekonto Schleswig-Holstein   | The plugin requests no specific attributes, so the Servicekonto returns all attributes available for the account.                          |
+| Mein Unternehmenskonto            | Not handled by a plugin. The attributes and the permitted account types are configured in the Self Service Portal of the Unternehmenskonto. |
+
+A new attribute therefore only needs a mapper, not a change to the plugins. The
+mappers for Prosuna are maintained in
+[keycloak-egov-plugins-setup](https://github.com/aivot-digital/keycloak-egov-plugins-setup)
+(`realms/customer/idps/*/attributes.csv`).
+
+BundID and BayernID can reject a login with the status `RequestDenied` if a
+requested attribute cannot be provided. Test new mappers in their
+pre-production environments first.
+
 ### Metadata
 
 You can view the metadata for the BayernID plugin by navigating to the following URL:
